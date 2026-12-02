@@ -125,6 +125,21 @@
   .stats th, .stats td { padding:10px 6px; text-align:center; border-bottom:1px solid var(--line); }
   .stats th { color:var(--muted); font-weight:600; font-size:13px; }
   .stats td:first-child, .stats th:first-child { text-align:left; }
+  .stats { font-size:14px; }
+  .stats th, .stats td { padding:9px 3px; }
+  .stats th { font-size:11px; }
+  .stats .del { background:none; border:none; font-size:16px; padding:4px; opacity:.7; }
+  /* pauza */
+  #timeBox { cursor:pointer; padding:4px 8px; margin:-4px -8px; border-radius:10px; }
+  #timeBox.paused { background:var(--accent); color:#fff; }
+  #timeBox.paused b { color:#fff; }
+  .board.paused .cell { color:transparent !important; background:var(--card) !important; }
+  .board.paused .notes { visibility:hidden; }
+  .board { position:relative; }
+  .pause-msg { display:none; position:absolute; inset:0; z-index:5; align-items:center; justify-content:center;
+    flex-direction:column; gap:6px; font-size:22px; font-weight:800; color:var(--text); cursor:pointer; }
+  .pause-msg small { font-size:14px; font-weight:600; color:var(--muted); }
+  .board.paused .pause-msg { display:flex; }
   .win-big { text-align:center; font-size:52px; margin:4px 0; }
   .win-row { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:12px 0 4px; }
   .win-row div { background:var(--card2); border-radius:14px; padding:12px 6px; text-align:center; }
@@ -179,7 +194,7 @@
 <body>
 <div class="app">
   <header>
-    <h1>🧩 <span>Sudoku</span> <small>v8</small></h1>
+    <h1>🧩 <span>Sudoku</span> <small>v9</small></h1>
     <button class="icon-btn" id="btnMenu" aria-label="Menu">☰</button>
   </header>
 
@@ -187,7 +202,7 @@
 
   <div class="info">
     <span id="level">Střední</span>
-    <span>⏱ <b id="time">0:00</b></span>
+    <span id="timeBox">⏸ <b id="time">0:00</b></span>
   </div>
 
   <div class="board" id="board"></div>
@@ -222,8 +237,8 @@
     Obě se vždy dají vyřešit logicky, bez hádání.</p>
   <h4>Statistiky</h4>
   <table class="stats" id="statsTable"></table>
-  <button class="btn ghost danger" id="btnResetStats">🗑 Vymazat statistiky</button>
-  <button class="btn primary" id="btnContinue" data-close>Pokračovat ve hře</button>
+  <button class="btn ghost danger" id="btnResetStats">🗑 Vymazat všechny statistiky</button>
+  <button class="btn primary" id="btnContinue" data-close onclick="setPause(false)">Pokračovat ve hře</button>
 </div>
 
 <!-- Výhra -->
@@ -590,7 +605,8 @@ function storeGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch
 function storeSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 
 let stats = storeGet(STATS_KEY) || {};
-for (const k in LEVELS) stats[k] = Object.assign({ played: 0, won: 0, best: null }, stats[k]);
+const EMPTY_STATS = () => ({ played: 0, won: 0, best: null, streak: 0, bestStreak: 0, timeSum: 0, timedWins: 0 });
+for (const k in LEVELS) stats[k] = Object.assign(EMPTY_STATS(), stats[k]);
 const saveStats = () => storeSet(STATS_KEY, stats);
 const saveGame = () => storeSet(SAVE_KEY, game);
 
@@ -605,11 +621,13 @@ let game = null;
 let selected = -1;      // vybrané políčko
 let noteMode = false;   // režim poznámek
 let history = [];       // pro tlačítko Zpět
+let paused = false;      // pauza – ťuknutím na čas
 let padDigit = 0;       // číslo vybrané na číselníku (když není kam ho zapsat) – jen pro zvýraznění
 
 const MAX_MISTAKES = 1;    // hraje se bez chyb – první chyba = konec hry
 let generating = false;   // během hledání nového zadání nejde hrát
-const blocked = () => !game || game.won || game.lost || generating;
+const noGame = () => !game || game.won || game.lost || generating;   // není co hrát
+const blocked = () => noGame() || paused;
 
 async function newGame(level) {
   if (generating) return;
@@ -620,7 +638,7 @@ async function newGame(level) {
   const { puzzle, solution } = LEVELS[level].tech ? await findGraded(LEVELS[level].tech) : generate(level);
   game = { level, puzzle, solution, board: puzzle.slice(), notes: Array(81).fill(0),
            mistakes: 0, hints: 0, seconds: 0, won: false, lost: false };
-  history = []; selected = -1; noteMode = false; padDigit = 0;
+  history = []; selected = -1; noteMode = false; padDigit = 0; setPause(false);
   stats[level].played++; saveStats();
   $('board').classList.remove('won');
   generating = false;
@@ -699,6 +717,7 @@ function hint() {
 
 function gameOver() {
   game.lost = true;
+  stats[game.level].streak = 0; saveStats();
   selected = -1;
   if (navigator.vibrate) navigator.vibrate([120, 80, 120, 80, 300]);
   $('loseInfo').textContent = `Chyba! Hraje se bez chyb – červené číslo tam nepatří. Čas: ${fmtTime(game.seconds)}`;
@@ -709,7 +728,7 @@ function gameOver() {
 function restartSame() {
   Object.assign(game, { board: game.puzzle.slice(), notes: Array(81).fill(0),
     mistakes: 0, hints: 0, seconds: 0, won: false, lost: false });
-  history = []; selected = -1; noteMode = false; padDigit = 0;
+  history = []; selected = -1; noteMode = false; padDigit = 0; setPause(false);
   stats[game.level].played++; saveStats();
   closeSheets(); saveGame(); render();
 }
@@ -718,16 +737,24 @@ function checkWin() {
   for (let i = 0; i < 81; i++) if (game.board[i] !== game.solution[i]) return;
   game.won = true;
   const st = stats[game.level];
-  const record = st.best === null || game.seconds < st.best;
+  const clean = game.hints === 0;            // jen výhra bez nápovědy se počítá do rekordu, průměru a série
+  const record = clean && (st.best === null || game.seconds < st.best);
   st.won++;
-  if (record) st.best = game.seconds;
+  if (clean) {
+    if (record) st.best = game.seconds;
+    st.timeSum += game.seconds; st.timedWins++;
+    st.streak++; st.bestStreak = Math.max(st.bestStreak, st.streak);
+  } else st.streak = 0;
   saveStats();
   selected = -1;
   $('board').classList.add('won');
   $('winStats').innerHTML = `
     <div><b>${fmtTime(game.seconds)}</b><small>čas</small></div>
-    <div><b>${game.hints}</b><small>nápověd</small></div>`;
-  $('winRecord').textContent = record ? `🏆 Nový rekord (${LEVELS[game.level].name})!` : '';
+    <div><b>${st.timedWins ? fmtTime(Math.round(st.timeSum / st.timedWins)) : '–'}</b><small>průměr</small></div>
+    <div><b>${st.streak}</b><small>série výher</small></div>`;
+  $('winRecord').textContent = record ? `🏆 Nový rekord (${LEVELS[game.level].name})!`
+    : !clean ? 'S nápovědou – do rekordu ani série se nepočítá.'
+    : st.streak > 1 && st.streak === st.bestStreak ? `🔥 Nejdelší série: ${st.streak}!` : '';
   setTimeout(() => openSheet('sheetWin'), 1400);
 }
 
@@ -737,6 +764,10 @@ function checkWin() {
 const cells = [];
 function buildBoard() {
   const board = $('board');
+  const pm = document.createElement('div');
+  pm.className = 'pause-msg'; pm.innerHTML = '⏸ Pauza<small>ťukni pro pokračování</small>';
+  pm.addEventListener('click', () => setPause(false));
+  board.appendChild(pm);
   for (let i = 0; i < 81; i++) {
     const el = document.createElement('div');
     el.dataset.i = i;
@@ -813,6 +844,15 @@ function render() {
 }
 
 // prázdná plocha, než si vybereš obtížnost
+function setPause(on) {
+  if (on && noGame()) return;
+  paused = on;
+  $('board').classList.toggle('paused', paused);
+  $('timeBox').classList.toggle('paused', paused);
+  $('timeBox').firstChild.textContent = paused ? '▶ ' : '⏸ ';
+  if (paused) saveGame();
+}
+
 function renderEmpty() {
   for (let i = 0; i < 81; i++) {
     const r = rowOf(i), c = colOf(i), cls = ['cell'];
@@ -828,13 +868,21 @@ function renderEmpty() {
 }
 
 function renderStats() {
-  let h = '<tr><th>Obtížnost</th><th>Hry</th><th>Výhry</th><th>Rekord</th></tr>';
+  let h = '<tr><th>Obtížnost</th><th>Výhry/hry</th><th>Série (nej)</th><th>Rekord</th><th>Průměr</th><th></th></tr>';
   for (const k in LEVELS) {
     const s = stats[k];
-    h += `<tr><td>${LEVELS[k].name}</td><td>${s.played}</td><td>${s.won}</td><td>${s.best === null ? '–' : fmtTime(s.best)}</td></tr>`;
+    h += `<tr><td>${LEVELS[k].name}</td><td>${s.won}/${s.played}</td><td>${s.streak} (${s.bestStreak})</td>
+      <td>${s.best === null ? '–' : fmtTime(s.best)}</td>
+      <td>${s.timedWins ? fmtTime(Math.round(s.timeSum / s.timedWins)) : '–'}</td>
+      <td><button class="del" data-reset="${k}" aria-label="Vymazat">🗑</button></td></tr>`;
   }
   $('statsTable').innerHTML = h;
-  $('btnContinue').style.display = blocked() ? 'none' : '';
+  $('statsTable').querySelectorAll('[data-reset]').forEach(b => b.addEventListener('click', () => {
+    const k = b.dataset.reset;
+    if (!confirm(`Vymazat statistiky pro obtížnost ${LEVELS[k].name}?`)) return;
+    stats[k] = EMPTY_STATS(); saveStats(); renderStats(); toast(`Statistiky (${LEVELS[k].name}) vymazány`);
+  }));
+  $('btnContinue').style.display = noGame() ? 'none' : '';
 }
 
 // =========================================================
@@ -844,12 +892,16 @@ $('btnUndo').addEventListener('click', undo);
 $('btnErase').addEventListener('click', erase);
 $('btnHint').addEventListener('click', hint);
 $('btnNotes').addEventListener('click', () => { noteMode = !noteMode; render(); });
+$('timeBox').addEventListener('click', () => setPause(!paused));
 $('btnMenu').addEventListener('click', () => { renderStats(); openSheet('sheetMenu'); });
 
 document.querySelectorAll('[data-level]').forEach(b => b.addEventListener('click', () => {
   if (generating) return;
   const inProgress = game && !game.won && !game.lost && game.board.some((v, i) => v && !game.puzzle[i]);
-  if (inProgress && !confirm('Rozehranou hru ztratíš. Začít novou?')) return;
+  if (inProgress) {
+    if (!confirm('Rozehranou hru ztratíš a série výher se vynuluje. Začít novou?')) return;
+    stats[game.level].streak = 0; saveStats();
+  }
   newGame(b.dataset.level);
 }));
 $('btnAgain').addEventListener('click', () => newGame(game.level));
@@ -888,11 +940,11 @@ function closeSheets() {
   document.querySelectorAll('.sheet').forEach(s => s.classList.remove('open'));
 }
 const sheetOpen = () => $('overlay').classList.contains('open');
-$('overlay').addEventListener('click', () => { if (!blocked() && !$('sheetWin').classList.contains('open') && !$('sheetLose').classList.contains('open')) closeSheets(); });
+$('overlay').addEventListener('click', () => { if (!noGame() && !$('sheetWin').classList.contains('open') && !$('sheetLose').classList.contains('open')) closeSheets(); });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
 $('btnResetStats').addEventListener('click', () => {
   if (!confirm('Opravdu vymazat všechny statistiky (hry, výhry, rekordy)?')) return;
-  for (const k in LEVELS) stats[k] = { played: 0, won: 0, best: null };
+  for (const k in LEVELS) stats[k] = EMPTY_STATS();
   saveStats(); renderStats(); toast('Statistiky vymazány');
 });
 
