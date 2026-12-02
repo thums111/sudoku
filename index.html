@@ -18,7 +18,7 @@
     --line:#333949; --line-strong:#9aa3b8;
     --text:#f2f4f8; --muted:#8b93a7;
     --accent:#5b8cff; --peer:rgba(91,140,255,.13); --same:rgba(91,140,255,.34);
-    --given:#f2f4f8; --user:#82b1ff; --error:#ff4d6d; --ok:#3ddc97;
+    --given:#f2f4f8; --user:#82b1ff; --error:#ff4d6d; --ok:#3ddc97; --miss:rgba(61,220,151,.22);
   }
   @media (prefers-color-scheme: light) {
     :root {
@@ -41,6 +41,7 @@
   header { display:flex; align-items:center; justify-content:space-between; }
   header h1 { font-size:25px; font-weight:800; letter-spacing:-.5px; }
   header h1 span { color:var(--accent); }
+  header h1 small { font-size:13px; font-weight:600; color:var(--muted); margin-left:4px; }
   .icon-btn { background:var(--card); border:none; width:44px; height:44px; border-radius:14px; font-size:20px; }
 
   .info { display:flex; justify-content:space-between; align-items:center; font-size:14px; color:var(--muted); padding:0 4px; }
@@ -62,6 +63,7 @@
   .cell.given { color:var(--given); font-weight:700; }
   .cell.peer  { background:var(--peer); }
   .cell.same  { background:var(--same); }
+  .cell.miss  { background:var(--miss); box-shadow:inset 0 0 0 2px var(--ok); }   /* sem ještě může přijít vybrané číslo */
   .cell.sel   { background:var(--accent); color:#fff; }
   .cell.wrong { color:var(--error); }
   .cell.wrong.sel { background:var(--error); color:#fff; }
@@ -96,6 +98,7 @@
     align-items:center; justify-content:center; gap:2px; font-size:29px; font-weight:600; color:var(--accent); }
   .num small { font-size:11px; font-weight:700; color:var(--muted); }
   .num.done { visibility:hidden; }
+  .num.pick { box-shadow:inset 0 0 0 2px var(--ok); color:var(--ok); }
   .num:active { transform:scale(.93); }
   .pad.notes-mode .num { color:var(--muted); }
 
@@ -175,7 +178,7 @@
 <body>
 <div class="app">
   <header>
-    <h1>🧩 <span>Sudoku</span></h1>
+    <h1>🧩 <span>Sudoku</span> <small>v6</small></h1>
     <button class="icon-btn" id="btnMenu" aria-label="Menu">☰</button>
   </header>
 
@@ -183,7 +186,7 @@
 
   <div class="info">
     <span id="level">Střední</span>
-    <span>Chyby: <b id="mistakes">0/3</b></span>
+    <span>Chyby: <b id="mistakes">0/1</b></span>
     <span>⏱ <b id="time">0:00</b></span>
   </div>
 
@@ -601,8 +604,9 @@ let game = null;
 let selected = -1;      // vybrané políčko
 let noteMode = false;   // režim poznámek
 let history = [];       // pro tlačítko Zpět
+let padDigit = 0;       // číslo vybrané na číselníku (když není kam ho zapsat) – jen pro zvýraznění
 
-const MAX_MISTAKES = 3;    // po tolika chybách hra končí
+const MAX_MISTAKES = 1;    // hraje se bez chyb – první chyba = konec hry
 let generating = false;   // během hledání nového zadání nejde hrát
 const blocked = () => !game || game.won || game.lost || generating;
 
@@ -615,7 +619,7 @@ async function newGame(level) {
   const { puzzle, solution } = LEVELS[level].tech ? await findGraded(LEVELS[level].tech) : generate(level);
   game = { level, puzzle, solution, board: puzzle.slice(), notes: Array(81).fill(0),
            mistakes: 0, hints: 0, seconds: 0, won: false, lost: false };
-  history = []; selected = -1; noteMode = false;
+  history = []; selected = -1; noteMode = false; padDigit = 0;
   stats[level].played++; saveStats();
   $('board').classList.remove('won');
   generating = false;
@@ -632,7 +636,11 @@ function snapshot() {
 }
 
 function inputDigit(d) {
-  if (blocked() || selected < 0 || game.puzzle[selected]) return;
+  if (blocked()) return;
+  // není vybrané prázdné políčko → jen zvýrazni, kde číslo d ještě chybí
+  if (selected < 0 || game.puzzle[selected] || (game.board[selected] && game.board[selected] === game.solution[selected])) {
+    padDigit = padDigit === d ? 0 : d; selected = -1; render(); return;
+  }
   const i = selected;
   if (noteMode) {
     if (game.board[i]) return;          // poznámky jen do prázdných políček
@@ -692,7 +700,7 @@ function gameOver() {
   game.lost = true;
   selected = -1;
   if (navigator.vibrate) navigator.vibrate([120, 80, 120, 80, 300]);
-  $('loseInfo').textContent = `${MAX_MISTAKES} chyby – tohle sudoku tě dostalo. Čas: ${fmtTime(game.seconds)}`;
+  $('loseInfo').textContent = `Chyba! Hraje se bez chyb – červené číslo tam nepatří. Čas: ${fmtTime(game.seconds)}`;
   setTimeout(() => openSheet('sheetLose'), 600);
 }
 
@@ -700,7 +708,7 @@ function gameOver() {
 function restartSame() {
   Object.assign(game, { board: game.puzzle.slice(), notes: Array(81).fill(0),
     mistakes: 0, hints: 0, seconds: 0, won: false, lost: false });
-  history = []; selected = -1; noteMode = false;
+  history = []; selected = -1; noteMode = false; padDigit = 0;
   stats[game.level].played++; saveStats();
   closeSheets(); saveGame(); render();
 }
@@ -733,7 +741,7 @@ function buildBoard() {
     const el = document.createElement('div');
     el.dataset.i = i;
     el.style.setProperty('--d', rowOf(i) + colOf(i));   // zpoždění animace po vyřešení
-    el.addEventListener('pointerdown', () => { selected = i; render(); });
+    el.addEventListener('pointerdown', () => { selected = i; padDigit = 0; render(); });
     board.appendChild(el);
     cells.push(el);
   }
@@ -748,8 +756,19 @@ function buildBoard() {
 
 function render() {
   if (!game) return;
-  const selVal = selected >= 0 ? game.board[selected] : 0;
+  const selVal = selected >= 0 ? game.board[selected] : padDigit;
   const peers = selected >= 0 ? PEERS[selected] : [];
+
+  // Kam ještě chybí vybrané číslo: prázdná políčka, kde v řádku, sloupci
+  // ani čtverci to číslo ještě není (počítají se jen správně zapsaná čísla).
+  const miss = new Set();
+  if (selVal) {
+    for (let i = 0; i < 81; i++) {
+      if (game.board[i] && game.board[i] === game.solution[i]) continue;
+      if (PEERS[i].some(p => game.board[p] === selVal && game.solution[p] === selVal)) continue;
+      miss.add(i);
+    }
+  }
 
   for (let i = 0; i < 81; i++) {
     const v = game.board[i];
@@ -763,6 +782,7 @@ function render() {
     if (v && v !== game.solution[i]) cls.push('wrong');
     if (i === selected) cls.push('sel');
     else if (selVal && v === selVal) cls.push('same');
+    else if (miss.has(i)) cls.push('miss');
     else if (peers.includes(i)) cls.push('peer');
     cells[i].className = cls.join(' ');
 
@@ -784,6 +804,7 @@ function render() {
     for (let i = 0; i < 81; i++) if (game.board[i] === d && game.solution[i] === d) placed++;
     btns[d - 1].innerHTML = `${d}<small>${9 - placed}</small>`;
     btns[d - 1].classList.toggle('done', placed === 9);
+    btns[d - 1].classList.toggle('pick', padDigit === d);
   }
   $('pad').classList.toggle('notes-mode', noteMode);
 
@@ -791,7 +812,7 @@ function render() {
   $('notesLbl').textContent = noteMode ? 'Poznámky ZAP' : 'Poznámky';
   $('level').textContent = LEVELS[game.level].name;
   $('mistakes').textContent = `${game.mistakes}/${MAX_MISTAKES}`;
-  $('mistakes').style.color = game.mistakes >= MAX_MISTAKES - 1 ? 'var(--error)' : '';
+  $('mistakes').style.color = game.mistakes >= MAX_MISTAKES ? 'var(--error)' : '';
   $('time').textContent = fmtTime(game.seconds);
 }
 
