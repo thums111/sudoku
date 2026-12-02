@@ -116,6 +116,7 @@
   .btn { display:block; width:100%; height:54px; border:none; border-radius:16px; font-size:17px; font-weight:700; margin-top:8px; }
   .btn.primary { background:var(--accent); color:#fff; }
   .btn.ghost { background:var(--card2); }
+  .btn.danger { color:var(--error); font-size:15px; height:44px; }
   .levels { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; }
   .levels .btn.expert { background:linear-gradient(135deg,#ff6b35,#ff3d6e); color:#fff; }
   .hint { font-size:13px; color:var(--muted); line-height:1.5; margin:10px 2px 0; }
@@ -178,7 +179,7 @@
 <body>
 <div class="app">
   <header>
-    <h1>🧩 <span>Sudoku</span> <small>v7</small></h1>
+    <h1>🧩 <span>Sudoku</span> <small>v8</small></h1>
     <button class="icon-btn" id="btnMenu" aria-label="Menu">☰</button>
   </header>
 
@@ -186,7 +187,6 @@
 
   <div class="info">
     <span id="level">Střední</span>
-    <span>Chyby: <b id="mistakes">0/1</b></span>
     <span>⏱ <b id="time">0:00</b></span>
   </div>
 
@@ -222,7 +222,8 @@
     Obě se vždy dají vyřešit logicky, bez hádání.</p>
   <h4>Statistiky</h4>
   <table class="stats" id="statsTable"></table>
-  <button class="btn primary" data-close>Pokračovat ve hře</button>
+  <button class="btn ghost danger" id="btnResetStats">🗑 Vymazat statistiky</button>
+  <button class="btn primary" id="btnContinue" data-close>Pokračovat ve hře</button>
 </div>
 
 <!-- Výhra -->
@@ -725,7 +726,6 @@ function checkWin() {
   $('board').classList.add('won');
   $('winStats').innerHTML = `
     <div><b>${fmtTime(game.seconds)}</b><small>čas</small></div>
-    <div><b>${game.mistakes}</b><small>chyb</small></div>
     <div><b>${game.hints}</b><small>nápověd</small></div>`;
   $('winRecord').textContent = record ? `🏆 Nový rekord (${LEVELS[game.level].name})!` : '';
   setTimeout(() => openSheet('sheetWin'), 1400);
@@ -809,9 +809,22 @@ function render() {
   $('btnNotes').classList.toggle('on', noteMode);
   $('notesLbl').textContent = noteMode ? 'Poznámky ZAP' : 'Poznámky';
   $('level').textContent = LEVELS[game.level].name;
-  $('mistakes').textContent = `${game.mistakes}/${MAX_MISTAKES}`;
-  $('mistakes').style.color = game.mistakes >= MAX_MISTAKES ? 'var(--error)' : '';
   $('time').textContent = fmtTime(game.seconds);
+}
+
+// prázdná plocha, než si vybereš obtížnost
+function renderEmpty() {
+  for (let i = 0; i < 81; i++) {
+    const r = rowOf(i), c = colOf(i), cls = ['cell'];
+    if (c === 2 || c === 5) cls.push('br');
+    if (r === 2 || r === 5) cls.push('bb');
+    if (c === 8) cls.push('c8');
+    if (r === 8) cls.push('r8');
+    cells[i].className = cls.join(' '); cells[i].textContent = '';
+  }
+  const btns = $('pad').children;
+  for (let d = 1; d <= 9; d++) btns[d - 1].innerHTML = `${d}<small>&nbsp;</small>`;
+  $('level').textContent = 'Vyber obtížnost';
 }
 
 function renderStats() {
@@ -821,6 +834,7 @@ function renderStats() {
     h += `<tr><td>${LEVELS[k].name}</td><td>${s.played}</td><td>${s.won}</td><td>${s.best === null ? '–' : fmtTime(s.best)}</td></tr>`;
   }
   $('statsTable').innerHTML = h;
+  $('btnContinue').style.display = blocked() ? 'none' : '';
 }
 
 // =========================================================
@@ -874,8 +888,13 @@ function closeSheets() {
   document.querySelectorAll('.sheet').forEach(s => s.classList.remove('open'));
 }
 const sheetOpen = () => $('overlay').classList.contains('open');
-$('overlay').addEventListener('click', () => { if (!$('sheetWin').classList.contains('open') && !$('sheetLose').classList.contains('open')) closeSheets(); });
+$('overlay').addEventListener('click', () => { if (!blocked() && !$('sheetWin').classList.contains('open') && !$('sheetLose').classList.contains('open')) closeSheets(); });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
+$('btnResetStats').addEventListener('click', () => {
+  if (!confirm('Opravdu vymazat všechny statistiky (hry, výhry, rekordy)?')) return;
+  for (const k in LEVELS) stats[k] = { played: 0, won: 0, best: null };
+  saveStats(); renderStats(); toast('Statistiky vymazány');
+});
 
 let toastTimer;
 function toast(msg, sticky = false) {
@@ -902,10 +921,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && gam
 buildBoard();
 const saved = storeGet(SAVE_KEY);
 if (saved && !saved.won && !saved.lost && LEVELS[saved.level] && [saved.puzzle, saved.solution, saved.board, saved.notes].every(a => Array.isArray(a) && a.length === 81)) {
-  game = saved; render();
+  game = saved; render();     // rozehraná hra je připravená, ale čas stojí, dokud nedáš „Pokračovat“
 } else {
-  newGame(saved && LEVELS[saved.level] ? saved.level : 'medium');
+  renderEmpty();
 }
+renderStats(); openSheet('sheetMenu');
 
 // PWA: offline režim
 if ('serviceWorker' in navigator) {
