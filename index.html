@@ -130,9 +130,11 @@
   .stats th { font-size:11px; }
   .stats .del { background:none; border:none; font-size:16px; padding:4px; opacity:.7; }
   /* pauza */
-  #timeBox { cursor:pointer; padding:4px 8px; margin:-4px -8px; border-radius:10px; }
-  #timeBox.paused { background:var(--accent); color:#fff; }
-  #timeBox.paused b { color:#fff; }
+  #timeBox { border:none; background:var(--card); color:var(--text); font-size:15px; font-weight:700;
+    padding:8px 14px; border-radius:12px; min-width:118px; }
+  #timeBox b { font-variant-numeric:tabular-nums; margin-left:4px; }
+  #timeBox.paused { background:var(--ok); color:#0f1115; }
+  #timeBox.paused b { color:#0f1115; }
   .board.paused .cell { color:transparent !important; background:var(--card) !important; }
   .board.paused .notes { visibility:hidden; }
   .board { position:relative; }
@@ -194,7 +196,7 @@
 <body>
 <div class="app">
   <header>
-    <h1>🧩 <span>Sudoku</span> <small>v9</small></h1>
+    <h1>🧩 <span>Sudoku</span> <small>v10</small></h1>
     <button class="icon-btn" id="btnMenu" aria-label="Menu">☰</button>
   </header>
 
@@ -202,7 +204,7 @@
 
   <div class="info">
     <span id="level">Střední</span>
-    <span id="timeBox">⏸ <b id="time">0:00</b></span>
+    <button id="timeBox"><span id="startLbl">⏸ Stop</span> <b id="time">0:00</b></button>
   </div>
 
   <div class="board" id="board"></div>
@@ -238,7 +240,7 @@
   <h4>Statistiky</h4>
   <table class="stats" id="statsTable"></table>
   <button class="btn ghost danger" id="btnResetStats">🗑 Vymazat všechny statistiky</button>
-  <button class="btn primary" id="btnContinue" data-close onclick="setPause(false)">Pokračovat ve hře</button>
+  <button class="btn primary" id="btnContinue" data-close>Pokračovat ve hře</button>
 </div>
 
 <!-- Výhra -->
@@ -643,7 +645,7 @@ async function newGame(level) {
   $('board').classList.remove('won');
   generating = false;
   hideToast();
-  saveGame(); render();
+  render(); setPause(true, true);   // hra čeká na tlačítko Start
 }
 
 // =========================================================
@@ -730,7 +732,7 @@ function restartSame() {
     mistakes: 0, hints: 0, seconds: 0, won: false, lost: false });
   history = []; selected = -1; noteMode = false; padDigit = 0; setPause(false);
   stats[game.level].played++; saveStats();
-  closeSheets(); saveGame(); render();
+  closeSheets(); render(); setPause(true, true);
 }
 
 function checkWin() {
@@ -765,7 +767,7 @@ const cells = [];
 function buildBoard() {
   const board = $('board');
   const pm = document.createElement('div');
-  pm.className = 'pause-msg'; pm.innerHTML = '⏸ Pauza<small>ťukni pro pokračování</small>';
+  pm.className = 'pause-msg'; pm.id = 'pauseMsg';
   pm.addEventListener('click', () => setPause(false));
   board.appendChild(pm);
   for (let i = 0; i < 81; i++) {
@@ -844,12 +846,15 @@ function render() {
 }
 
 // prázdná plocha, než si vybereš obtížnost
-function setPause(on) {
+function setPause(on, ready) {
   if (on && noGame()) return;
   paused = on;
   $('board').classList.toggle('paused', paused);
   $('timeBox').classList.toggle('paused', paused);
-  $('timeBox').firstChild.textContent = paused ? '▶ ' : '⏸ ';
+  $('startLbl').textContent = paused ? '▶ Start' : '⏸ Stop';
+  $('pauseMsg').innerHTML = ready
+    ? '▶ Start<small>ťukni a čas se rozběhne</small>'
+    : '⏸ Pauza<small>ťukni pro pokračování</small>';
   if (paused) saveGame();
 }
 
@@ -973,7 +978,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && gam
 buildBoard();
 const saved = storeGet(SAVE_KEY);
 if (saved && !saved.won && !saved.lost && LEVELS[saved.level] && [saved.puzzle, saved.solution, saved.board, saved.notes].every(a => Array.isArray(a) && a.length === 81)) {
-  game = saved; render();     // rozehraná hra je připravená, ale čas stojí, dokud nedáš „Pokračovat“
+  game = saved; render(); setPause(true, true);   // rozehraná hra čeká na tlačítko Start
 } else {
   renderEmpty();
 }

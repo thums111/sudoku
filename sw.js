@@ -1,7 +1,7 @@
 // Service worker – uloží hru do mobilu, aby šla hrát i bez internetu.
 // Strategie "nejdřív internet": když je připojení, vezme se vždy nejnovější
 // verze z GitHubu (a uloží se); bez internetu se použije uložená kopie.
-const CACHE = 'sudoku-v9';
+const CACHE = 'sudoku-v10';
 const FILES = [
   './',
   './index.html',
