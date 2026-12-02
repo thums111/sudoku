@@ -18,7 +18,7 @@
     --line:#333949; --line-strong:#9aa3b8;
     --text:#f2f4f8; --muted:#8b93a7;
     --accent:#5b8cff; --peer:rgba(91,140,255,.13); --same:rgba(91,140,255,.34);
-    --given:#f2f4f8; --user:#82b1ff; --error:#ff4d6d; --ok:#3ddc97; --miss:rgba(61,220,151,.22);
+    --given:#f2f4f8; --user:#82b1ff; --error:#ff4d6d; --ok:#3ddc97; --miss:rgba(61,220,151,.14);
   }
   @media (prefers-color-scheme: light) {
     :root {
@@ -63,7 +63,7 @@
   .cell.given { color:var(--given); font-weight:700; }
   .cell.peer  { background:var(--peer); }
   .cell.same  { background:var(--same); }
-  .cell.miss  { background:var(--miss); box-shadow:inset 0 0 0 2px var(--ok); }   /* sem ještě může přijít vybrané číslo */
+  .cell.miss  { background:var(--miss); }   /* čtverec 3×3, ve kterém vybrané číslo ještě chybí */
   .cell.sel   { background:var(--accent); color:#fff; }
   .cell.wrong { color:var(--error); }
   .cell.wrong.sel { background:var(--error); color:#fff; }
@@ -178,7 +178,7 @@
 <body>
 <div class="app">
   <header>
-    <h1>🧩 <span>Sudoku</span> <small>v6</small></h1>
+    <h1>🧩 <span>Sudoku</span> <small>v7</small></h1>
     <button class="icon-btn" id="btnMenu" aria-label="Menu">☰</button>
   </header>
 
@@ -759,15 +759,13 @@ function render() {
   const selVal = selected >= 0 ? game.board[selected] : padDigit;
   const peers = selected >= 0 ? PEERS[selected] : [];
 
-  // Kam ještě chybí vybrané číslo: prázdná políčka, kde v řádku, sloupci
-  // ani čtverci to číslo ještě není (počítají se jen správně zapsaná čísla).
-  const miss = new Set();
+  // Ve kterých čtvercích 3×3 vybrané číslo ještě chybí – podbarví se celý čtverec,
+  // přesné políčko si musíš najít sám.
+  const missBox = new Set();
   if (selVal) {
-    for (let i = 0; i < 81; i++) {
-      if (game.board[i] && game.board[i] === game.solution[i]) continue;
-      if (PEERS[i].some(p => game.board[p] === selVal && game.solution[p] === selVal)) continue;
-      miss.add(i);
-    }
+    for (let b = 0; b < 9; b++) missBox.add(b);
+    for (let i = 0; i < 81; i++)
+      if (game.board[i] === selVal && game.solution[i] === selVal) missBox.delete(boxOf(i));
   }
 
   for (let i = 0; i < 81; i++) {
@@ -782,7 +780,7 @@ function render() {
     if (v && v !== game.solution[i]) cls.push('wrong');
     if (i === selected) cls.push('sel');
     else if (selVal && v === selVal) cls.push('same');
-    else if (miss.has(i)) cls.push('miss');
+    else if (missBox.has(boxOf(i))) cls.push('miss');
     else if (peers.includes(i)) cls.push('peer');
     cells[i].className = cls.join(' ');
 
